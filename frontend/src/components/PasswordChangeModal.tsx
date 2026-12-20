@@ -32,7 +32,7 @@ export default function PasswordChangeModal({ onClose }: { onClose: () => void }
 
         {done ? (
           <form className="appointment-form" onSubmit={(e) => { e.preventDefault(); onClose() }}>
-            <p>Your password has been changed. It applies the next time you sign in.</p>
+            <p>Your password has been changed. You stay signed in here; any other device will be asked to sign in again.</p>
             <div className="modal-actions">
               <button type="submit" className="btn">Done</button>
             </div>

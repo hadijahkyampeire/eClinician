@@ -82,6 +82,19 @@ public class RefreshTokenService {
                 });
     }
 
+    /**
+     * Ends every live session for an account whose password changed or which was closed.
+     *
+     * <p>The tokens are deleted rather than marked revoked. A revoked token presented again
+     * reads as theft and ends every session — including the fresh one handed to whoever
+     * just changed the password — so the other devices' next renewal would sign the owner
+     * out too. A deleted token is simply unknown: that device is sent to the login page and
+     * nothing else happens.
+     */
+    public void endSessionsFor(String email) {
+        tokens.deleteAll(tokens.findByUserEmailIgnoreCaseAndRevokedAtIsNull(email));
+    }
+
     public void revokeAllFor(String email) {
         Instant now = Instant.now();
         List<RefreshToken> live = tokens.findByUserEmailIgnoreCaseAndRevokedAtIsNull(email);

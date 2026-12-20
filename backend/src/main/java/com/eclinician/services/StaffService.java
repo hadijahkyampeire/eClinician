@@ -26,13 +26,16 @@ public class StaffService {
     private final PasswordEncoder passwords;
     private final ClinicianAvailabilityRepository availability;
     private final ClinicClock clock;
+    private final RefreshTokenService refreshTokens;
 
     public StaffService(UserRepository users, PasswordEncoder passwords,
-            ClinicianAvailabilityRepository availability, ClinicClock clock) {
+            ClinicianAvailabilityRepository availability, ClinicClock clock,
+            RefreshTokenService refreshTokens) {
         this.users = users;
         this.passwords = passwords;
         this.availability = availability;
         this.clock = clock;
+        this.refreshTokens = refreshTokens;
     }
 
     public List<StaffResponse> list(String tenantId) {
@@ -95,6 +98,9 @@ public class StaffService {
         // The email identifies the account, so the SRS makes it unwritable after creation.
         if (request.password() != null && !request.password().isBlank()) {
             user.setPasswordHash(passwords.encode(request.password()));
+            // An administrator resets a password because the old one is not to be trusted,
+            // so nothing signed in under it may keep renewing.
+            refreshTokens.endSessionsFor(user.getEmail());
         }
         apply(request, user);
         return StaffResponse.from(users.save(user));
@@ -102,7 +108,9 @@ public class StaffService {
 
     /**
      * Deactivation rather than deletion: the account stops working immediately, and the
-     * work it already recorded keeps its author.
+     * work it already recorded keeps its author. Its refresh tokens are torn up too, so
+     * restoring the account later does not bring back the sessions it had when it closed;
+     * the access token it holds is refused by {@code ActiveAccountValidator}.
      */
     @Transactional
     public StaffResponse setActive(String tenantId, UUID id, boolean active, String actingEmail) {
@@ -111,6 +119,7 @@ public class StaffService {
             throw new ConflictException("You cannot deactivate your own account");
         }
         user.setActive(active);
+        if (!active) refreshTokens.endSessionsFor(user.getEmail());
         return StaffResponse.from(users.save(user));
     }
 

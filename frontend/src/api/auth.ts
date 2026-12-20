@@ -2,7 +2,7 @@ import type { Tenant } from '../auth/AuthContext'
 
 import { API_URL } from './config'
 import { request } from './http'
-import { getRefreshToken } from './session'
+import { getRefreshToken, saveTokens } from './session'
 
 /** Mirrors LoginResponse on the API. */
 export interface LoginResult {
@@ -51,11 +51,16 @@ export async function login(email: string, password: string): Promise<LoginResul
   return response.json()
 }
 
+/**
+ * Changing the password ends every session the account holds, this one included, so the
+ * API answers with a fresh pair. Saving it is what keeps this browser signed in.
+ */
 export async function changePassword(currentPassword: string, newPassword: string) {
-  await request<void>('/api/auth/password', {
+  const renewed = await request<LoginResult>('/api/auth/password', {
     method: 'POST',
     body: JSON.stringify({ currentPassword, newPassword }),
   }, 'Could not change the password')
+  saveTokens(renewed)
 }
 
 /**
