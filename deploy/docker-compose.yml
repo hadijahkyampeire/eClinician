@@ -6,6 +6,10 @@ services:
   eclinician-db:
     image: postgres:16
     restart: unless-stopped
+    # Keep patient data out of the database's own log. By default a refused write logs a
+    # DETAIL line with the clashing values ("Key (phone)=(...)") and the statement that
+    # failed; terse drops the DETAIL, and panic stops statements being logged on error.
+    command: ["postgres", "-c", "log_error_verbosity=terse", "-c", "log_min_error_statement=panic"]
     environment:
       POSTGRES_DB: eclinician
       POSTGRES_USER: eclinician

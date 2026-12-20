@@ -4,7 +4,7 @@
 make test        # or: cd backend && ./mvnw test
 ```
 
-**112 tests, all green.** They run against in-memory H2, so CI needs no database, and they
+**116 tests, all green.** They run against in-memory H2, so CI needs no database, and they
 point at the service layer where every rule lives.
 
 ## What each test proves
@@ -16,7 +16,7 @@ point at the service layer where every rule lives.
 | `PlatformConsoleTests` | 12 | The console is closed to a hospital administrator, the platform administrator cannot read a patient, onboarding decides what a hospital's staff see while the core modules arrive whether asked for or not, an identifier cannot be reused, suspending a hospital stops its staff signing in, and a hospital is found by name, country and subdivision in its own time zone |
 | `RefreshTokenTests` | 8 | A session can be continued without the password: signing in hands back both tokens, a refresh token buys a fresh pair and is spent doing so, a replayed token ends every session the account holds, signing out stops renewal, and a deactivated account cannot renew its way past being closed |
 | `AuthTests` | 7 | Login, credential rejection, a closed API, tenant isolation, a clinician having no patient directory, and a user editing only their own profile — with a non-image rejected |
-| `SessionRevocationTests` | 7 | Closing an account or suspending a hospital refuses the access tokens already issued, restoring an account does not revive its old sessions, an administrator's password reset ends that account's sessions while a rename does not, and changing your own password ends your other sessions but keeps this one |
+| `SessionRevocationTests` | 11 | Closing an account or suspending a hospital refuses the access tokens already issued, reopening either does not revive the sessions it held, a token spent before a password change cannot end the new session, an administrator's password reset ends that account's sessions while a rename does not, and changing your own password ends your other sessions — access and refresh tokens alike — but keeps this one |
 | `GlobalExceptionHandlerTests` | 2 | A refused database write logs which constraint was broken but none of the patient values Postgres puts in its error |
 | `StaffManagementTests` | 4 | An administrator adds an account that can then sign in, deactivating it stops the login, an email is unique, and an administrator cannot deactivate themselves |
 | `AppointmentSchedulingTests` | 3 | The SRS scheduling rules: one doctor cannot hold two appointments at a time, cancelling frees the slot, and a visit that has taken place cannot be cancelled |

@@ -60,7 +60,8 @@ export async function changePassword(currentPassword: string, newPassword: strin
     method: 'POST',
     body: JSON.stringify({ currentPassword, newPassword }),
   }, 'Could not change the password')
-  saveTokens(renewed)
+  // An API from before this change answers 204 with no body, and leaves the session alone.
+  if (renewed) saveTokens(renewed)
 }
 
 /**

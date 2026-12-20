@@ -134,6 +134,7 @@ public class AuthService {
             throw new ConflictException("The new password must be different");
         }
         user.setPasswordHash(passwords.encode(request.newPassword()));
+        user.setSessionsValidAfter(Instant.now());
         users.save(user);
         refreshTokens.endSessionsFor(user.getEmail());
         return session(user);
@@ -146,6 +147,8 @@ public class AuthService {
                 .issuedAt(now)
                 .expiresAt(now.plus(ttl))
                 .subject(user.getEmail())
+                // iat is whole seconds; this is what the session cut-off is compared with.
+                .claim("iat_us", SessionCutoff.micros(now))
                 .claim("name", user.getName())
                 .claim("role", user.getRole().name());
         if (user.getTenantId() != null) {

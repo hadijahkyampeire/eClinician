@@ -153,6 +153,69 @@ class SessionRevocationTests {
         assertThat(auth.refresh(renewed.refreshToken()).token()).isNotBlank();
     }
 
+    @Test
+    void reopeningAnAccountDoesNotReviveTheAccessTokenItHeldWhenClosed() throws Exception {
+        String email = accounts.create(TENANT, UserRole.PHARMACIST);
+        String bearer = "Bearer " + auth.login(new LoginRequest(email, TestAccounts.PASSWORD)).token();
+
+        deactivate(email);
+        setActive(email, true);
+
+        mvc.perform(get("/api/pharmacy/prescriptions").header(HttpHeaders.AUTHORIZATION, bearer))
+                .andExpect(status().isUnauthorized());
+        // A fresh sign-in after reopening works as normal.
+        String fresh = "Bearer " + auth.login(new LoginRequest(email, TestAccounts.PASSWORD)).token();
+        mvc.perform(get("/api/pharmacy/prescriptions").header(HttpHeaders.AUTHORIZATION, fresh))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void liftingASuspensionDoesNotReviveTheSessionsItEnded() throws Exception {
+        tenants.create(new TenantRequest("lifted-clinic", "Lifted Clinic", "#123456",
+                List.of(ClinicModule.PATIENTS)));
+        String email = accounts.create("lifted-clinic", UserRole.CLINICIAN);
+        LoginResponse session = auth.login(new LoginRequest(email, TestAccounts.PASSWORD));
+
+        tenants.setActive("lifted-clinic", false);
+        tenants.setActive("lifted-clinic", true);
+
+        mvc.perform(get("/api/stats/dashboard")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + session.token()))
+                .andExpect(status().isUnauthorized());
+        assertThatThrownBy(() -> auth.refresh(session.refreshToken()))
+                .isInstanceOf(BadCredentialsException.class);
+    }
+
+    @Test
+    void changingYourPasswordRefusesTheOtherDevicesAccessToken() throws Exception {
+        String email = accounts.create(TENANT, UserRole.PHARMACIST);
+        LoginResponse phone = auth.login(new LoginRequest(email, TestAccounts.PASSWORD));
+
+        LoginResponse renewed = auth.changePassword(email,
+                new PasswordChangeRequest(TestAccounts.PASSWORD, "a-longer-password"));
+
+        mvc.perform(get("/api/pharmacy/prescriptions")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + phone.token()))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/pharmacy/prescriptions")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + renewed.token()))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void replayingATokenSpentBeforeAPasswordChangeDoesNotEndTheNewSession() {
+        String email = accounts.create(TENANT, UserRole.LAB_TECHNICIAN);
+        LoginResponse phone = auth.login(new LoginRequest(email, TestAccounts.PASSWORD));
+        auth.refresh(phone.refreshToken()); // phone's first token is now spent, not live
+
+        LoginResponse renewed = auth.changePassword(email,
+                new PasswordChangeRequest(TestAccounts.PASSWORD, "a-longer-password"));
+
+        assertThatThrownBy(() -> auth.refresh(phone.refreshToken()))
+                .isInstanceOf(BadCredentialsException.class);
+        assertThat(auth.refresh(renewed.refreshToken()).token()).isNotBlank();
+    }
+
     private void deactivate(String email) throws Exception {
         setActive(email, false);
     }

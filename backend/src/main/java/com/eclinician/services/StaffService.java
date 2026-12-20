@@ -100,6 +100,7 @@ public class StaffService {
             user.setPasswordHash(passwords.encode(request.password()));
             // An administrator resets a password because the old one is not to be trusted,
             // so nothing signed in under it may keep renewing.
+            user.setSessionsValidAfter(Instant.now());
             refreshTokens.endSessionsFor(user.getEmail());
         }
         apply(request, user);
@@ -109,8 +110,8 @@ public class StaffService {
     /**
      * Deactivation rather than deletion: the account stops working immediately, and the
      * work it already recorded keeps its author. Its refresh tokens are torn up too, so
-     * restoring the account later does not bring back the sessions it had when it closed;
-     * the access token it holds is refused by {@code ActiveAccountValidator}.
+     * restoring the account later does not bring back the sessions it had when it closed,
+     * and the cut-off refuses the access tokens it holds ({@code ActiveAccountValidator}).
      */
     @Transactional
     public StaffResponse setActive(String tenantId, UUID id, boolean active, String actingEmail) {
@@ -119,7 +120,10 @@ public class StaffService {
             throw new ConflictException("You cannot deactivate your own account");
         }
         user.setActive(active);
-        if (!active) refreshTokens.endSessionsFor(user.getEmail());
+        if (!active) {
+            user.setSessionsValidAfter(Instant.now());
+            refreshTokens.endSessionsFor(user.getEmail());
+        }
         return StaffResponse.from(users.save(user));
     }
 
