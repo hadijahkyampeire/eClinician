@@ -116,9 +116,14 @@ public class AuthService {
     /**
      * Self-service, so it takes the current password rather than trusting the session:
      * a token left open on a shared desk should not be enough to lock the owner out.
+     *
+     * <p>Every refresh token the account holds is revoked — a password is usually changed
+     * because someone else may know it — and the caller is handed a fresh pair, so the
+     * browser that made the change stays signed in while every other one is sent back to
+     * the login page at its next renewal.
      */
     @Transactional
-    public void changePassword(String email, PasswordChangeRequest request) {
+    public LoginResponse changePassword(String email, PasswordChangeRequest request) {
         AppUser user = users.findByEmailIgnoreCase(email)
                 .filter(AppUser::isActive)
                 .orElseThrow(() -> new BadCredentialsException("Invalid email or password"));
@@ -129,7 +134,10 @@ public class AuthService {
             throw new ConflictException("The new password must be different");
         }
         user.setPasswordHash(passwords.encode(request.newPassword()));
+        user.setSessionsValidAfter(Instant.now());
         users.save(user);
+        refreshTokens.endSessionsFor(user.getEmail());
+        return session(user);
     }
 
     private String token(AppUser user) {
@@ -139,6 +147,8 @@ public class AuthService {
                 .issuedAt(now)
                 .expiresAt(now.plus(ttl))
                 .subject(user.getEmail())
+                // iat is whole seconds; this is what the session cut-off is compared with.
+                .claim("iat_us", SessionCutoff.micros(now))
                 .claim("name", user.getName())
                 .claim("role", user.getRole().name());
         if (user.getTenantId() != null) {

@@ -14,7 +14,7 @@ names one.
 |---|---|---|
 | `GET` | `/api/health` | Liveness probe (checked after every deploy) — open |
 | `POST` | `/api/auth/login` | Email + password → a signed token carrying the tenant, plus that hospital's branding and modules — open |
-| `POST` | `/api/auth/password` | Change your own password; the current one is required |
+| `POST` | `/api/auth/password` | Change your own password; the current one is required. Ends every other session the account holds and answers with a fresh token pair |
 | `GET` | `/api/patients` | Paged list — search, filter, sort |
 | `POST` `PUT` `DELETE` | `/api/patients` `/{id}` | Register, update, remove |
 | `GET` | `/api/appointments` | List, optionally by patient |
@@ -38,7 +38,7 @@ names one.
 | `GET` | `/api/staff` | Staff accounts for this clinic |
 | `GET` | `/api/staff/clinicians` | Active clinicians, for the booking form |
 | `POST` `PUT` | `/api/staff` `/{id}` | Add a colleague, or change their name, role or password |
-| `POST` | `/api/staff/{id}/active` | Deactivate or restore an account |
+| `POST` | `/api/staff/{id}/active` | Deactivate or restore an account. Deactivating refuses the tokens it already holds on the next request |
 | `GET` | `/api/stats/dashboard` | 15 live counts behind the role dashboards |
 | `GET` | `/api/platform/stats` | Hospitals, active hospitals, platform users |
 | `GET` `POST` `PUT` | `/api/platform/hospitals` `/{id}` | Onboard a hospital, rename it, change its subscription |
@@ -51,7 +51,7 @@ One `@RestControllerAdvice` normalizes every failure.
 | Status | When | Body |
 |---|---|---|
 | `400` | Validation failed on a request body | `{ "<field>": "<message>" }` per invalid field |
-| `401` | Bad login, or a missing, expired or tampered token | `{ "message": "Invalid email or password" }` |
+| `401` | Bad login, or a missing, expired or tampered token — or one whose account has since been deactivated or whose hospital suspended | `{ "message": "Invalid email or password" }` |
 | `403` | The caller's role may not perform this action, or the token carries no tenant (platform admin) | Spring's default |
 | `404` | No such record *for this tenant* | `{ "message": "..." }` |
 | `409` | A workflow rule was violated | `{ "message": "This medicine has already been dispensed" }` |

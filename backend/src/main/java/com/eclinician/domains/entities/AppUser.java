@@ -70,6 +70,12 @@ public class AppUser {
 
     private Instant createdAt;
 
+    /**
+     * Tokens issued before this moment are refused: set when the password changes or the
+     * account is deactivated, and deliberately left in place when it is restored.
+     */
+    private Instant sessionsValidAfter;
+
     @PrePersist
     void onCreate() {
         createdAt = Instant.now();

@@ -116,6 +116,9 @@ Docker network. eClinician joins that network and adds its own vhost file,
 | Backup | `docker compose exec eclinician-db pg_dump -U eclinician eclinician > backup.sql` |
 
 - The database is a Docker volume on the server, with no automatic backups yet.
+- Postgres runs with `log_error_verbosity=terse` and `log_min_error_statement=panic`, so a
+  refused write does not copy patient values (the `DETAIL` line, the failed statement)
+  into `docker compose logs eclinician-db`.
 - The API is capped at 768 MB (`mem_limit`); the Dockerfile gives the JVM 75% of that as
   heap with the serial collector. Without the cap, 75% would mean 75% of the whole server.
 - `TZ=Africa/Kampala` in the compose file decides what "today" means on the dashboards.

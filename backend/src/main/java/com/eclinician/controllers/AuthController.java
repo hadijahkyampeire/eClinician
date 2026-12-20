@@ -52,12 +52,14 @@ public class AuthController {
         authService.logout(request.refreshToken());
     }
 
-    /** Whoever the token says they are, changing their own password and nobody else's. */
+    /**
+     * Whoever the token says they are, changing their own password and nobody else's.
+     * Answers with a fresh session: the change ends every other one the account holds.
+     */
     @PostMapping("/password")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void changePassword(@AuthenticationPrincipal Jwt caller,
+    public LoginResponse changePassword(@AuthenticationPrincipal Jwt caller,
             @Valid @RequestBody PasswordChangeRequest request) {
-        authService.changePassword(caller.getSubject(), request);
+        return authService.changePassword(caller.getSubject(), request);
     }
 
     @GetMapping("/profile")

@@ -2,6 +2,7 @@ package com.eclinician.exceptions;
 
 import java.util.HashMap;
 import java.util.Map;
+import org.hibernate.exception.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -38,20 +39,28 @@ public class GlobalExceptionHandler {
      * <p>The caller gets a sentence rather than a constraint name, but the constraint name
      * is the only thing that says which rule was broken — so it is logged. Swallowing it
      * silently left a clinician reporting "it says conflict" and nobody able to say of what.
+     *
+     * <p>Only the name is logged, never a message or a stack trace: Postgres writes the
+     * clashing values into its error ("Key (tenant_id, phone)=(…, +256…) already exists"),
+     * and every exception wrapped around it repeats that text. A patient's phone number or
+     * national ID has no business in the server log.
      */
     @ExceptionHandler(DataIntegrityViolationException.class)
     ResponseEntity<Map<String, String>> integrity(DataIntegrityViolationException ex) {
-        log.warn("Database constraint refused a write: {}", rootCauseOf(ex), ex);
+        log.warn("Database constraint refused a write: constraint={}", constraintOf(ex));
         return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(Map.of("message", "That record conflicts with one already saved"));
     }
 
-    private static String rootCauseOf(Throwable ex) {
-        Throwable cause = ex;
-        while (cause.getCause() != null && cause.getCause() != cause) {
-            cause = cause.getCause();
+    private static String constraintOf(Throwable ex) {
+        for (Throwable cause = ex; cause != null;
+                cause = cause.getCause() == cause ? null : cause.getCause()) {
+            if (cause instanceof ConstraintViolationException violation
+                    && violation.getConstraintName() != null) {
+                return violation.getConstraintName();
+            }
         }
-        return cause.getMessage();
+        return "unknown";
     }
 
     /** A feature that is configured off or unreachable — the caller can try again later. */

@@ -2,6 +2,7 @@ package com.eclinician.services;
 
 import com.eclinician.domains.entities.RefreshToken;
 import com.eclinician.repositories.RefreshTokenRepository;
+import com.eclinician.repositories.UserRepository;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -31,11 +32,15 @@ public class RefreshTokenService {
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final RefreshTokenRepository tokens;
+    private final UserRepository users;
+    private final SessionCutoff cutoff;
     private final Duration ttl;
 
-    public RefreshTokenService(RefreshTokenRepository tokens,
-            @Value("${app.jwt.refresh-ttl-days:7}") long ttlDays) {
+    public RefreshTokenService(RefreshTokenRepository tokens, UserRepository users,
+            SessionCutoff cutoff, @Value("${app.jwt.refresh-ttl-days:7}") long ttlDays) {
         this.tokens = tokens;
+        this.users = users;
+        this.cutoff = cutoff;
         this.ttl = Duration.ofDays(ttlDays);
     }
 
@@ -58,6 +63,13 @@ public class RefreshTokenService {
     /** Spends a token and reports whose it was. The caller issues the replacement. */
     public String exchange(String raw) {
         RefreshToken found = tokens.findByTokenHash(hash(raw)).orElseThrow(this::ended);
+        // Issued before the account's sessions were ended: refused, but not read as theft.
+        // A device still holding a pre-change token is expected, and treating it as a
+        // stolen copy would also end the fresh session the password change just issued.
+        boolean superseded = users.findByEmailIgnoreCase(found.getUserEmail())
+                .map(user -> cutoff.predates(user, found.getIssuedAt()))
+                .orElse(true);
+        if (superseded) throw ended();
         if (found.getRevokedAt() != null) {
             // A spent token presented a second time means a copy is loose. There is no
             // way to tell the thief from the owner, so every session this account holds
@@ -80,6 +92,18 @@ public class RefreshTokenService {
                     token.setRevokedAt(Instant.now());
                     tokens.save(token);
                 });
+    }
+
+    /**
+     * Ends every live session for an account whose password changed or which was closed.
+     *
+     * <p>The caller also moves the account's sessions-valid-after cut-off, which is what
+     * actually refuses the old tokens (see {@link #exchange}); deleting the live rows just
+     * stops them lingering. They are deleted rather than marked revoked so they can never
+     * reach the reuse detection below.
+     */
+    public void endSessionsFor(String email) {
+        tokens.deleteAll(tokens.findByUserEmailIgnoreCaseAndRevokedAtIsNull(email));
     }
 
     public void revokeAllFor(String email) {

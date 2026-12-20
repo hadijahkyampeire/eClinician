@@ -12,6 +12,7 @@ import com.eclinician.exceptions.ConflictException;
 import com.eclinician.exceptions.NotFoundException;
 import com.eclinician.repositories.TenantRepository;
 import com.eclinician.repositories.UserRepository;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -99,6 +100,8 @@ public class TenantService {
     public TenantResponse setActive(String id, boolean active) {
         Tenant tenant = find(id);
         tenant.setActive(active);
+        // Suspension ends every session its staff hold, and lifting it does not revive them.
+        if (!active) tenant.setSessionsValidAfter(Instant.now());
         return TenantResponse.from(tenants.save(tenant));
     }
 
