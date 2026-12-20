@@ -1,0 +1,93 @@
+# Every pull request, and every merge to main before it deploys: the backend suite, the
+# frontend lint and type-checked build, and a boot of the real API image against a real
+# PostgreSQL. The unit tests run on H2 with Flyway off, so that last job is the only place
+# the migrations and `ddl-auto=validate` are proved before the server finds out.
+name: CI
+
+on:
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: ./mvnw -B -ntp verify
+
+  frontend:
+    name: Frontend lint and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run build
+      # Only what ships to the browser; dev tooling advisories are reported, not gating.
+      - run: npm audit --omit=dev --audit-level=high
+
+  boot:
+    name: API boots on PostgreSQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: eclinician
+          POSTGRES_USER: eclinician
+          POSTGRES_PASSWORD: eclinician
+        options: >-
+          --health-cmd "pg_isready -U eclinician"
+          --health-interval 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - name: Build the API image
+        uses: docker/build-push-action@v7
+        with:
+          context: backend
+          load: true
+          tags: eclinician-api:ci
+          cache-from: type=gha,scope=api
+      - name: Run every migration and wait for health
+        run: |
+          docker run -d --name api --network ${{ job.services.postgres.network }} \
+            -e DB_HOST=postgres -e DB_PORT=5432 \
+            -e JWT_SECRET=ci-only-secret-0123456789abcdefghijklmnop \
+            -p 8080:8080 eclinician-api:ci
+          for i in $(seq 60); do
+            if curl -fsS http://localhost:8080/api/health; then echo; exit 0; fi
+            if [ "$(docker inspect -f '{{.State.Running}}' api)" != "true" ]; then break; fi
+            sleep 3
+          done
+          docker logs api | tail -80
+          exit 1

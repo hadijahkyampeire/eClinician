@@ -1,6 +1,7 @@
-# Every merge to main: build the API and web images here, push them to GHCR, then
-# have the Contabo server pull and restart. The server never builds, so a deploy
-# takes no memory or CPU away from the kids' app running beside it.
+# Every merge to main: run CI, build the API and web images here, push them to GHCR,
+# then have the Contabo server pull and restart. The server never builds, so a deploy
+# takes no memory or CPU away from the kids' app running beside it. Nothing is built or
+# shipped from a commit whose tests have not passed.
 name: Deploy to Contabo
 
 on:
@@ -10,27 +11,35 @@ on:
 
 concurrency: deploy
 
+permissions:
+  contents: read
+
 env:
   REGISTRY: ghcr.io/hadijahkyampeire
   TAG: ${{ github.sha }}
 
 jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+
   build:
+    needs: test
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push the API
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: backend
           push: true
@@ -42,7 +51,7 @@ jobs:
           cache-to: type=gha,scope=api,mode=max
 
       - name: Build and push the web app
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: frontend
           push: true
@@ -56,9 +65,27 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
+      # A missing secret otherwise surfaces as a bare "exit code 1" from the SSH step,
+      # which is all the last failed deploy left behind.
+      - name: Check the deploy secrets are set
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          missing=""
+          [ -n "$VPS_HOST" ] || missing="$missing VPS_HOST"
+          [ -n "$VPS_USER" ] || missing="$missing VPS_USER"
+          [ -n "$VPS_SSH_KEY" ] || missing="$missing VPS_SSH_KEY"
+          if [ -n "$missing" ]; then
+            echo "::error::Repository secrets not set:$missing (see docs/deployment.md, First-time setup)"
+            exit 1
+          fi
+
       - name: Pull and restart on the server
-        uses: appleboy/ssh-action@v1
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
