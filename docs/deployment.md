@@ -75,13 +75,16 @@ Docker network. eClinician joins that network and adds its own vhost file,
 
 **On every merge to `main`**, [`deploy.yml`](../.github/workflows/deploy.yml):
 
-1. Builds `eclinician-api` and `eclinician-web` in GitHub Actions and pushes them to GHCR,
+1. Runs [`ci.yml`](../.github/workflows/ci.yml) — backend tests, frontend lint and build,
+   and the API booting against PostgreSQL — and stops there if any of it fails. The same
+   workflow runs on every pull request.
+2. Builds `eclinician-api` and `eclinician-web` in GitHub Actions and pushes them to GHCR,
    tagged with the commit SHA.
-2. SSHes into the server, checks out that commit in `/srv/eclinician`, pulls the images and
+3. SSHes into the server, checks out that commit in `/srv/eclinician`, pulls the images and
    restarts — the server never builds, so a deploy takes no memory from the other app.
-3. Validates the vhost in a throwaway container before copying it into the shared Caddy's
+4. Validates the vhost in a throwaway container before copying it into the shared Caddy's
    `conf.d/` and reloading — a broken file would take the other app's sites down too.
-4. Waits for `/api/health` to answer.
+5. Waits for `/api/health` to answer.
 
 ### First-time setup
 
